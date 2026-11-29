@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.egg-info/
+dist/
+mlruns/
+mlartifacts/
+*.db
+.databricks/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.DS_Store
+.bundle-schema.json
+.gate.db

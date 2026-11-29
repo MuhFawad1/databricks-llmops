@@ -1,0 +1,65 @@
+[project]
+name = "databricks-llmops"
+version = "0.1.0"
+description = "Reference LLMOps pipeline on Databricks: a traced support agent, MLflow 3 GenAI evaluation gate, Unity Catalog aliases, AI Gateway serving and monitoring, deployed with Asset Bundles"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Muhammad Fawad", email = "117224480+MuhFawad1@users.noreply.github.com" }]
+requires-python = ">=3.12"
+dependencies = [
+    "mlflow>=3.8",
+    "openai>=1.60",
+    "pydantic>=2.7",
+    "scikit-learn>=1.5",
+]
+
+[project.optional-dependencies]
+databricks = [
+    "databricks-sdk>=0.40",
+    "databricks-vectorsearch>=0.50",
+]
+
+[project.scripts]
+llmops-build-index = "databricks_llmops.cli:build_index_main"
+llmops-evaluate = "databricks_llmops.cli:evaluate_main"
+llmops-promote = "databricks_llmops.cli:promote_main"
+llmops-monitor = "databricks_llmops.cli:monitor_main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/databricks_llmops/agent.py" = ["E501"]  # the system prompt is prose, one paragraph per line
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+# MLflow's decorators (@mlflow.trace, @scorer) and ResponsesAgent are untyped to mypy.
+disallow_untyped_decorators = false
+disallow_subclassing_any = false
+packages = ["databricks_llmops"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "pyspark.*", "databricks.*", "mlflow.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]

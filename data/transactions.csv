@@ -1,0 +1,6 @@
+transaction_id,status,amount,currency,merchant,posted_date
+txn_1001,posted,42.10,USD,Corner Grocery,2026-11-02
+txn_1002,pending,129.99,USD,Streamly Subscription,
+txn_1003,disputed,310.00,EUR,Hotel Lisbon,2026-10-21
+txn_1004,reversed,15.00,USD,Parking Meter Co,2026-11-10
+txn_1005,posted,64.50,GBP,London Books,2026-11-15
