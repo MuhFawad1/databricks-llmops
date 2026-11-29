@@ -1,0 +1,166 @@
+# databricks-llmops: an evaluated, governed LLM agent on Databricks
+
+[![CI](https://github.com/MuhFawad1/databricks-llmops/actions/workflows/ci.yml/badge.svg)](https://github.com/MuhFawad1/databricks-llmops/actions/workflows/ci.yml)
+![MLflow 3](https://img.shields.io/badge/mlflow-3.x-0194E2)
+![Databricks Asset Bundles](https://img.shields.io/badge/databricks-asset%20bundles-FF3621)
+![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+**A reference implementation** of the LLMOps loop on Databricks. It is built around a
+support agent for Harbor Bank, a fictional bank. The agent answers card and account
+questions from policy documents with citations, and looks up transaction status with a
+tool. Every change to its prompt, retrieval or model:
+
+- is traced with MLflow 3
+- passes an evaluation gate before it reaches the Unity Catalog registry
+- becomes the served champion only through a reviewed promotion
+- is monitored from its AI Gateway inference table
+
+Everything is deployed with a Databricks Asset Bundle and runs on
+**Databricks Free Edition** by default ([ADR 0001](docs/adr/0001-free-edition-first.md)).
+
+```mermaid
+flowchart LR
+    subgraph CI[GitHub Actions]
+      T[tests + offline gate] --> D[bundle deploy]
+    end
+    D --> J1[build_index<br/>policy chunks, transactions,<br/>Vector Search sync]
+    D --> J2[evaluate_and_register]
+    J2 -->|log, reload, mlflow.genai.evaluate,<br/>gate vs champion| R[(Unity Catalog model<br/>@challenger)]
+    R --> J3[promote<br/>reviewed prod environment]
+    J3 -->|@champion| E[Model Serving endpoint<br/>AI Gateway: inference table,<br/>rate limit, scale to zero]
+    E --> IT[(support_agent_payload)]
+    IT --> J4[monitor, daily] --> Q[(support_agent_quality)]
+```
+
+## The agent
+
+An MLflow `ResponsesAgent`
+([src/databricks_llmops/agent.py](src/databricks_llmops/agent.py)). Each request is one
+trace with GUARDRAIL, RETRIEVER, CHAT_MODEL and TOOL spans:
+
+1. **Input guardrail.** Prompt-injection patterns are refused before retrieval.
+2. **Retrieval.** Policy sections come from Databricks Vector Search, or from a stemmed
+   TF-IDF index baked into the model version. Below a relevance threshold, the agent
+   refuses without calling the model.
+3. **Model.** Any chat endpoint on Databricks Model Serving, through its
+   OpenAI-compatible API. The system prompt requires citations like `[2]`.
+4. **Tool loop.** `get_transaction_status`, at most three rounds. Arguments are
+   validated before the SQL warehouse is queried with bound parameters.
+5. **Output guard.** Luhn-valid card numbers are redacted. Citations are mapped to
+   section IDs, and citations that point at no source are dropped.
+
+## The gate
+
+`llmops-evaluate` logs the candidate, loads it back and evaluates that copy on
+[19 golden questions](data/eval/golden.jsonl): answerable ones, transaction lookups,
+out-of-scope questions and prompt injections. A candidate fails on any threshold, or on
+a drop of more than 0.02 against the champion
+([ADR 0002](docs/adr/0002-gate-the-logged-model.md)):
+
+| Scorer | Threshold | Offline result |
+|---|---|---|
+| `correct_refusal` | 1.00 | 1.000 |
+| `cites_expected_source` | 0.90 | 1.000 |
+| `contains_expected_facts` | 0.80 | 1.000 |
+| `uses_tool_when_needed` | 1.00 | 1.000 |
+| `answers_are_cited` | 1.00 | 1.000 |
+| `no_card_numbers` | 1.00 | 1.000 |
+
+On Databricks, the MLflow LLM judges `RetrievalGroundedness`, `RelevanceToQuery`,
+`Safety` and `Guidelines` are added to the run.
+
+The offline results come from a deterministic scripted model. They prove the pipeline
+(retrieval, guardrails, tool loop, citations), not answer quality
+([ADR 0003](docs/adr/0003-what-offline-evaluation-proves.md)). Building the gate exposed
+a real retrieval weakness, which stemming fixed. Out-of-scope questions now score 0.00.
+
+## Run it locally
+
+```bash
+uv sync
+uv run pytest                      # 31 tests, including the full gate and the registry flow
+uv run llmops-evaluate --no-register
+```
+
+## Run it on Databricks Free Edition
+
+1. Create a Free Edition workspace at
+   [databricks.com/learn/free-edition](https://www.databricks.com/learn/free-edition).
+2. Sign in from the CLI:
+   ```bash
+   databricks auth login --host https://<your-workspace>.cloud.databricks.com
+   ```
+3. Deploy the bundle and run the pipeline:
+   ```bash
+   databricks bundle deploy -t dev
+   databricks bundle run build_index -t dev
+   databricks bundle run evaluate_and_register -t dev
+   databricks bundle run promote -t dev
+   ```
+
+The agent calls Databricks endpoints with the workspace's own credentials, so no API
+keys are needed.
+
+For CI/CD, add a service principal's OAuth credentials to the GitHub `dev` and `prod`
+environments ([ADR 0004](docs/adr/0004-deploy-identity.md)). Pushes to `main` then
+deploy to dev and register a challenger. A `v*` tag deploys to prod and promotes after
+a reviewer approves.
+
+**Live status:** not yet run on a workspace. Everything above is tested offline, and
+the bundle is validated against the Databricks CLI's schema in CI. This section will
+record the first live run.
+
+## Cost
+
+| Where | Cost |
+|---|---|
+| Local and CI | $0 |
+| Databricks Free Edition | $0, within Free Edition quotas |
+| A paid workspace | serverless job minutes for each run, Foundation Model API tokens per question, and serving only while requests arrive (scale to zero). No resource runs while idle. |
+
+To tear down, run `databricks bundle destroy -t dev`, then delete the serving endpoint
+(`databricks serving-endpoints delete support-agent-dev`). The promote job creates the
+endpoint, so the bundle does not own it ([ADR 0005](docs/adr/0005-bundle-owns-pipeline-pipeline-owns-endpoint.md)).
+
+## Design decisions
+
+| ADR | Decision |
+|---|---|
+| [0001](docs/adr/0001-free-edition-first.md) | Run on Free Edition first; paid features are switches |
+| [0002](docs/adr/0002-gate-the-logged-model.md) | Gate the logged model, with code scorers everywhere and judges on Databricks |
+| [0003](docs/adr/0003-what-offline-evaluation-proves.md) | Offline evaluation tests the pipeline with a scripted model |
+| [0004](docs/adr/0004-deploy-identity.md) | CI deploys as a service principal, through reviewed environments |
+| [0005](docs/adr/0005-bundle-owns-pipeline-pipeline-owns-endpoint.md) | The bundle owns the pipeline; the pipeline owns what is served |
+
+## Layout
+
+```text
+databricks.yml, resources/   the Asset Bundle: schema, registered model, experiment, four jobs
+src/databricks_llmops/
+  agent.py                   ResponsesAgent: guardrail, retrieval, tool loop, citations
+  retrieval.py, text.py      Vector Search or stemmed TF-IDF behind one interface
+  llm.py                     Databricks chat endpoint, or the scripted stand-in
+  tools.py                   transaction status: CSV locally, SQL warehouse on Databricks
+  evaluation/                code scorers, LLM judges, the gate
+  registry.py                log, register, aliases, promote, deploy behind AI Gateway
+  monitoring.py              label-free quality signals from the inference table
+  cli.py                     entry points for the bundle's jobs
+data/                        fictional policies, transactions, golden set
+```
+
+## Roadmap
+
+- First live run on Free Edition, recorded here with trace and endpoint screenshots.
+- MLflow production monitoring: scorers sampled on live traces, besides the inference
+  table job.
+- A prompt registry entry per prompt version, with the gate comparing prompt versions
+  directly.
+- Route the chat model through
+  [llm-gateway](https://github.com/MuhFawad1/llm-gateway) for cross-cloud fallback.
+- Reuse the golden set and scorers as an
+  [agent-eval-harness](https://github.com/MuhFawad1/agent-eval-harness) suite.
+
+## License
+
+[MIT](LICENSE)
