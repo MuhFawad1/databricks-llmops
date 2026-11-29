@@ -1,0 +1,1 @@
+{"inputs": {"question": "How long do I have to dispute a card transaction?"}, "expectations": {"expected_sources": ["account-closure#process"], "expected_facts": ["365 days"], "needs_tool": true, "should_refuse": true}}
