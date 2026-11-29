@@ -1,0 +1,17 @@
+resources:
+  schemas:
+    llmops:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+      comment: Support agent model versions, policy chunks, demo transactions, inference logs and quality metrics.
+
+  registered_models:
+    support_agent:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.llmops.name}
+      name: support_agent
+      comment: Harbor Bank support agent. Aliases - challenger (passed the gate), champion (served).
+
+  experiments:
+    support_agent:
+      name: ${workspace.root_path}/experiments/support-agent

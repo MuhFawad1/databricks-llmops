@@ -1,0 +1,106 @@
+# Four serverless jobs, all running entry points of this project's wheel.
+resources:
+  jobs:
+    build_index:
+      name: llmops-build-index
+      tasks:
+        - task_key: build_index
+          environment_key: default
+          python_wheel_task:
+            package_name: databricks_llmops
+            entry_point: llmops-build-index
+            parameters:
+              - --policies-path
+              - ${workspace.file_path}/data/policies
+              - --table
+              - ${var.catalog}.${resources.schemas.llmops.name}.policy_chunks
+              - --transactions-csv
+              - ${workspace.file_path}/data/transactions.csv
+              - --transactions-table
+              - ${var.catalog}.${resources.schemas.llmops.name}.transactions
+      environments: &wheel_environment
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
+              - databricks-vectorsearch>=0.50
+
+    evaluate_and_register:
+      name: llmops-evaluate-and-register
+      tasks:
+        - task_key: evaluate
+          environment_key: default
+          python_wheel_task:
+            package_name: databricks_llmops
+            entry_point: llmops-evaluate
+            parameters:
+              - --llm
+              - databricks
+              - --llm-endpoint
+              - ${var.llm_endpoint}
+              - --retriever
+              - ${var.retriever}
+              - --policies-path
+              - ${workspace.file_path}/data/policies
+              - --vector-search-endpoint
+              - ${var.vector_search_endpoint}
+              - --vector-search-index
+              - ${var.catalog}.${resources.schemas.llmops.name}.policy_chunks_index
+              - --transactions
+              - sql_warehouse
+              - --transactions-table
+              - ${var.catalog}.${resources.schemas.llmops.name}.transactions
+              - --sql-warehouse-id
+              - ${var.sql_warehouse_id}
+              - --dataset
+              - ${workspace.file_path}/data/eval/golden.jsonl
+              - --experiment
+              - ${resources.experiments.support_agent.name}
+              - --model-name
+              - ${var.catalog}.${resources.schemas.llmops.name}.${resources.registered_models.support_agent.name}
+              - --registry-uri
+              - databricks-uc
+              - --judges
+      environments: *wheel_environment
+
+    promote:
+      name: llmops-promote
+      tasks:
+        - task_key: promote
+          environment_key: default
+          python_wheel_task:
+            package_name: databricks_llmops
+            entry_point: llmops-promote
+            parameters:
+              - --model-name
+              - ${var.catalog}.${resources.schemas.llmops.name}.${resources.registered_models.support_agent.name}
+              - --registry-uri
+              - databricks-uc
+              - --endpoint
+              - ${var.serving_endpoint}
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${resources.schemas.llmops.name}
+      environments: *wheel_environment
+
+    monitor:
+      name: llmops-monitor
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"
+        timezone_id: UTC
+      tasks:
+        - task_key: monitor
+          environment_key: default
+          python_wheel_task:
+            package_name: databricks_llmops
+            entry_point: llmops-monitor
+            parameters:
+              - --inference-table
+              - ${var.catalog}.${resources.schemas.llmops.name}.support_agent_payload
+              - --metrics-table
+              - ${var.catalog}.${resources.schemas.llmops.name}.support_agent_quality
+              - --hours
+              - "24"
+      environments: *wheel_environment

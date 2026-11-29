@@ -1,0 +1,51 @@
+# Databricks Asset Bundle: everything the pipeline needs, deployed per target.
+# Runs on Databricks Free Edition with the defaults (serverless jobs, the "workspace"
+# catalog, the local retriever); see docs/adr/0001 for what a paid workspace adds.
+bundle:
+  name: databricks-llmops
+
+include:
+  - resources/*.yml
+
+artifacts:
+  wheel:
+    type: whl
+    build: uv build --wheel
+    path: .
+
+variables:
+  catalog:
+    description: Unity Catalog catalog. Free Edition workspaces have one named "workspace".
+    default: workspace
+  schema:
+    description: Schema for the model, the tables and the inference logs.
+    default: llmops
+  llm_endpoint:
+    description: Chat endpoint the agent calls. Serving > Foundation models lists what the workspace offers.
+    default: databricks-claude-sonnet-4
+  retriever:
+    description: '"local" (TF-IDF over the policies, baked into each model version) or "vector_search".'
+    default: local
+  vector_search_endpoint:
+    description: Vector Search endpoint, when retriever is vector_search.
+    default: ""
+  serving_endpoint:
+    description: Model Serving endpoint for the champion version.
+    default: support-agent-dev
+  sql_warehouse_id:
+    description: SQL warehouse the transaction tool queries.
+    lookup:
+      warehouse: Serverless Starter Warehouse
+
+targets:
+  dev:
+    mode: development
+    default: true
+
+  prod:
+    mode: production
+    variables:
+      schema: llmops_prod
+      serving_endpoint: support-agent
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
