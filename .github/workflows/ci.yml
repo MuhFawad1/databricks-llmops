@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+jobs:
+  test:
+    name: Lint, types, tests and the offline evaluation gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest -q
+      - name: Evaluation gate on the golden set (scripted model, local MLflow)
+        run: |
+          export MLFLOW_TRACKING_URI="sqlite:///${RUNNER_TEMP}/mlflow.db"
+          uv run llmops-evaluate --no-register | tee "${RUNNER_TEMP}/gate.txt"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat "${RUNNER_TEMP}/gate.txt" >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  bundle:
+    name: Asset Bundle matches the Databricks CLI schema; wheel builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: databricks/setup-cli@e1dad86b08f6ea07707aea128ec4bfa76af8db55 # v1.28.0
+      - name: Validate databricks.yml and resources against the CLI's bundle schema
+        run: |
+          databricks bundle schema > "${RUNNER_TEMP}/bundle-schema.json"
+          uvx check-jsonschema --schemafile "${RUNNER_TEMP}/bundle-schema.json" databricks.yml resources/*.yml
+      - name: Wheel contains the package and the job entry points
+        run: |
+          uv build --wheel
+          unzip -l dist/*.whl | grep -q "databricks_llmops/agent.py"
+          unzip -p dist/*.whl '*.dist-info/entry_points.txt' | tee /dev/stderr | grep -c "^llmops-" | grep -qx 4
