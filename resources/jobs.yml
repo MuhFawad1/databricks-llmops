@@ -56,7 +56,7 @@ resources:
               - --dataset
               - ${workspace.file_path}/data/eval/golden.jsonl
               - --experiment
-              - ${resources.experiments.support_agent.name}
+              - ${resources.experiments.support_agent_experiment.name}
               - --model-name
               - ${var.catalog}.${resources.schemas.llmops.name}.${resources.registered_models.support_agent.name}
               - --registry-uri
@@ -83,6 +83,10 @@ resources:
               - ${var.catalog}
               - --schema
               - ${resources.schemas.llmops.name}
+              - --ai-gateway
+              - ${var.ai_gateway}
+              - --trace-experiment
+              - ${resources.experiments.support_agent_serving.name}
       environments: *wheel_environment
 
     monitor:
@@ -97,8 +101,10 @@ resources:
             package_name: databricks_llmops
             entry_point: llmops-monitor
             parameters:
-              - --inference-table
-              - ${var.catalog}.${resources.schemas.llmops.name}.support_agent_payload
+              - --source
+              - traces
+              - --experiment
+              - ${resources.experiments.support_agent_serving.name}
               - --metrics-table
               - ${var.catalog}.${resources.schemas.llmops.name}.support_agent_quality
               - --hours

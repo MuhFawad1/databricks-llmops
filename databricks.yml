@@ -22,7 +22,7 @@ variables:
     default: llmops
   llm_endpoint:
     description: Chat endpoint the agent calls. Serving > Foundation models lists what the workspace offers.
-    default: databricks-claude-sonnet-4
+    default: databricks-meta-llama-3-3-70b-instruct
   retriever:
     description: '"local" (TF-IDF over the policies, baked into each model version) or "vector_search".'
     default: local
@@ -32,6 +32,9 @@ variables:
   serving_endpoint:
     description: Model Serving endpoint for the champion version.
     default: support-agent-dev
+  ai_gateway:
+    description: AI Gateway features on the serving endpoint (inference_tables, usage_tracking, rate_limits). Free Edition supports none of them for custom models.
+    default: none
   sql_warehouse_id:
     description: SQL warehouse the transaction tool queries.
     lookup:
@@ -47,5 +50,6 @@ targets:
     variables:
       schema: llmops_prod
       serving_endpoint: support-agent
+      ai_gateway: inference_tables,usage_tracking,rate_limits
     workspace:
       root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}

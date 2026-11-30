@@ -13,7 +13,7 @@ import mlflow
 from .config import AgentConfig
 from .corpus import load_chunks
 from .evaluation.gate import check, evaluate, load_dataset
-from .monitoring import breaches, summarize
+from .monitoring import breaches, rows_from_traces, summarize
 from .registry import champion_metrics, deploy, log_agent, promote, register
 
 _TABLE = re.compile(r"^[A-Za-z0-9_]+\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+$")
@@ -55,8 +55,7 @@ def _table(name: str) -> str:
     return name
 
 
-def evaluate_main(argv: list[str] | None = None) -> None:
-    """Log a candidate, evaluate the logged model, gate it, and register it as the challenger."""
+def evaluate_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="llmops-evaluate")
     _agent_args(p)
     p.add_argument("--model-name", default="support_agent")
@@ -65,7 +64,46 @@ def evaluate_main(argv: list[str] | None = None) -> None:
     p.add_argument("--registry-uri", help="databricks-uc on Databricks")
     p.add_argument("--judges", action="store_true", help="add the Databricks LLM judges")
     p.add_argument("--no-register", action="store_true")
-    a = p.parse_args(argv)
+    return p
+
+
+def promote_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="llmops-promote")
+    p.add_argument("--model-name", required=True)
+    p.add_argument("--registry-uri")
+    p.add_argument("--endpoint")
+    p.add_argument("--catalog")
+    p.add_argument("--schema")
+    p.add_argument("--ai-gateway", default="none", help="none, or any of inference_tables,usage_tracking,rate_limits")
+    p.add_argument("--trace-experiment", help="experiment the endpoint logs one trace per request to")
+    return p
+
+
+def build_index_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="llmops-build-index")
+    p.add_argument("--policies-path", required=True)
+    p.add_argument("--table", required=True)
+    p.add_argument("--vector-search-endpoint")
+    p.add_argument("--vector-search-index")
+    p.add_argument("--embedding-endpoint", default="databricks-gte-large-en")
+    p.add_argument("--transactions-csv", help="demo transactions to load for the tool")
+    p.add_argument("--transactions-table")
+    return p
+
+
+def monitor_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="llmops-monitor")
+    p.add_argument("--source", choices=["traces", "inference_table"], default="traces")
+    p.add_argument("--experiment", help="serving-trace experiment, for --source traces")
+    p.add_argument("--inference-table", help="AI Gateway payload table, for --source inference_table")
+    p.add_argument("--metrics-table", required=True)
+    p.add_argument("--hours", type=int, default=24)
+    return p
+
+
+def evaluate_main(argv: list[str] | None = None) -> None:
+    """Log a candidate, evaluate the logged model, gate it, and register it as the challenger."""
+    a = evaluate_parser().parse_args(argv)
 
     if a.registry_uri:
         mlflow.set_registry_uri(a.registry_uri)
@@ -103,33 +141,29 @@ def evaluate_main(argv: list[str] | None = None) -> None:
 
 
 def promote_main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(prog="llmops-promote")
-    p.add_argument("--model-name", required=True)
-    p.add_argument("--registry-uri")
-    p.add_argument("--endpoint")
-    p.add_argument("--catalog")
-    p.add_argument("--schema")
-    a = p.parse_args(argv)
+    a = promote_parser().parse_args(argv)
     if a.registry_uri:
         mlflow.set_registry_uri(a.registry_uri)
     version = promote(a.model_name)
     print(f"{a.model_name} v{version} is now champion")
     if a.endpoint:
-        deploy(a.endpoint, a.model_name, version, a.catalog, a.schema)
+        features = frozenset(f.strip() for f in a.ai_gateway.split(",") if f.strip() and f.strip() != "none")
+        experiment = mlflow.get_experiment_by_name(a.trace_experiment) if a.trace_experiment else None
+        deploy(
+            a.endpoint,
+            a.model_name,
+            version,
+            a.catalog,
+            a.schema,
+            features=features,
+            trace_experiment_id=experiment.experiment_id if experiment else None,
+        )
         print(f"serving v{version} on {a.endpoint}")
 
 
 def build_index_main(argv: list[str] | None = None) -> None:
     """Write policy chunks to a Delta table and (optionally) sync a Vector Search index on it."""
-    p = argparse.ArgumentParser(prog="llmops-build-index")
-    p.add_argument("--policies-path", required=True)
-    p.add_argument("--table", required=True)
-    p.add_argument("--vector-search-endpoint")
-    p.add_argument("--vector-search-index")
-    p.add_argument("--embedding-endpoint", default="databricks-gte-large-en")
-    p.add_argument("--transactions-csv", help="demo transactions to load for the tool")
-    p.add_argument("--transactions-table")
-    a = p.parse_args(argv)
+    a = build_index_parser().parse_args(argv)
     chunks = load_chunks(a.policies_path)
 
     from pyspark.sql import SparkSession
@@ -171,25 +205,40 @@ def build_index_main(argv: list[str] | None = None) -> None:
 
 
 def monitor_main(argv: list[str] | None = None) -> None:
-    """Summarise the last hours of the inference table; fail the job on a breach."""
-    p = argparse.ArgumentParser(prog="llmops-monitor")
-    p.add_argument("--inference-table", required=True)
-    p.add_argument("--metrics-table", required=True)
-    p.add_argument("--hours", type=int, default=24)
-    a = p.parse_args(argv)
+    """Summarise the last hours of production traffic; fail the job on a breach."""
+    a = monitor_parser().parse_args(argv)
 
     from pyspark.sql import SparkSession
 
     spark = SparkSession.builder.getOrCreate()
-    rows = spark.sql(
-        f"SELECT status_code, execution_duration_ms, response FROM {_table(a.inference_table)} "
-        "WHERE request_time >= current_timestamp() - make_interval(0, 0, 0, 0, :hours)",
-        args={"hours": a.hours},
-    ).collect()
-    metrics = summarize(r.asDict() for r in rows)
-    spark.createDataFrame([{**asdict(metrics), "window_hours": a.hours}]).write.mode("append").saveAsTable(
-        _table(a.metrics_table)
-    )
+    if a.source == "traces":
+        import time
+
+        experiment = mlflow.get_experiment_by_name(a.experiment)
+        if experiment is None:
+            raise SystemExit(f"no experiment {a.experiment}")
+        since = int((time.time() - a.hours * 3600) * 1000)
+        traces = mlflow.search_traces(
+            locations=[experiment.experiment_id],
+            filter_string=f"trace.timestamp_ms >= {since}",
+            max_results=5000,
+            return_type="list",
+            include_spans=True,  # trace.data.response comes from the root span
+        )
+        rows = rows_from_traces(traces)
+    else:
+        rows = [
+            r.asDict()
+            for r in spark.sql(
+                f"SELECT status_code, execution_duration_ms, response FROM {_table(a.inference_table)} "
+                "WHERE request_time >= current_timestamp() - make_interval(0, 0, 0, 0, :hours)",
+                args={"hours": a.hours},
+            ).collect()
+        ]
+    metrics = summarize(rows)
+    spark.createDataFrame([{**asdict(metrics), "window_hours": a.hours, "source": a.source}]).write.mode(
+        "append"
+    ).option("mergeSchema", "true").saveAsTable(_table(a.metrics_table))
     print(metrics)
     found = breaches(metrics)
     if found:

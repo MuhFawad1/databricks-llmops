@@ -34,3 +34,14 @@ def test_an_ungated_version_cannot_be_promoted() -> None:
     MlflowClient().set_registered_model_alias("support_agent", "challenger", version)
     with pytest.raises(RuntimeError, match="did not pass"):
         promote("support_agent")
+
+
+def test_tag_keys_meet_unity_catalog_rules() -> None:
+    # Found on a live run: Unity Catalog rejects tag keys containing . = > < % & ? or \
+    import re
+
+    with mlflow.start_run():
+        info = log_agent(AgentConfig())
+    version = register(info.model_uri, "support_agent", {"correct_refusal": 1.0, "retrieval_groundedness/mean": 0.9})
+    keys = MlflowClient().get_model_version("support_agent", version).tags
+    assert keys and all(re.fullmatch(r"[A-Za-z0-9_-]+", k) for k in keys)

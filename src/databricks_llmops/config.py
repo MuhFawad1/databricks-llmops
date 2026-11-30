@@ -15,7 +15,7 @@ class AgentConfig(BaseModel):
     prompt_version: str = "v1"
     llm: Literal["databricks", "scripted"] = "scripted"
     llm_endpoint: str = Field(
-        default="databricks-claude-sonnet-4",
+        default="databricks-meta-llama-3-3-70b-instruct",
         description="Databricks serving endpoint (Foundation Model API or external model).",
     )
     max_tokens: int = Field(default=800, ge=64, le=4096)

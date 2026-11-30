@@ -20,7 +20,9 @@ TRANSACTION_TOOL: dict[str, Any] = {
         "description": "Status, amount and merchant of one card transaction, by its ID (txn_ followed by digits).",
         "parameters": {
             "type": "object",
-            "properties": {"transaction_id": {"type": "string", "pattern": "^txn_[0-9]{4,12}$"}},
+            # No "pattern": some model APIs (Databricks Foundation Model APIs) reject it.
+            # call_tool validates the format before anything is queried.
+            "properties": {"transaction_id": {"type": "string", "description": "txn_ followed by 4 to 12 digits"}},
             "required": ["transaction_id"],
             "additionalProperties": False,
         },
