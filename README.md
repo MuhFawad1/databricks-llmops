@@ -107,16 +107,62 @@ environments ([ADR 0004](docs/adr/0004-deploy-identity.md)). Pushes to `main` th
 deploy to dev and register a challenger. A `v*` tag deploys to prod and promotes after
 a reviewer approves.
 
-**Live status:** not yet run on a workspace. Everything above is tested offline, and
-the bundle is validated against the Databricks CLI's schema in CI. This section will
-record the first live run.
+**Live status:** verified end to end on Databricks Free Edition on 30 November 2026.
+The run used serverless jobs, Unity Catalog, a SQL warehouse, Model Serving and a
+Foundation Model API chat endpoint. The results and fixes are below.
+
+## First live run (Databricks Free Edition, 30 November 2026)
+
+Every stage ran on a fresh Free Edition workspace, with this repository's CI/CD path:
+
+| Stage | Result |
+|---|---|
+| `bundle validate` / `deploy -t dev` | schema, registered model, two experiments, four jobs |
+| `build_index` | 15 policy chunks and 5 demo transactions written to Unity Catalog tables (about 90 s on serverless) |
+| `evaluate_and_register` | the agent on `databricks-meta-llama-3-3-70b-instruct` passed the gate (below) and was registered as `challenger` |
+| `promote` | `challenger` became `champion` and was served on a scale-to-zero endpoint, ready in about 7 minutes |
+| live requests | cited answers, a transaction lookup through the SQL warehouse, an out-of-scope refusal and a prompt-injection refusal |
+| `monitor` | 9 requests from the endpoint's traces: error rate 0, p95 latency 5.8 s, refusal rate 0.22 (the two that should be refused), uncited answers 0, card-number leaks 0 |
+| tear-down | `bundle destroy` plus the endpoint deletion left no endpoint, schema or job behind |
+
+The gate, with the real model in place of the scripted stand-in:
+
+| Scorer | Threshold | Live result |
+|---|---|---|
+| `correct_refusal` | 1.00 | 1.000 |
+| `cites_expected_source` | 0.90 | 1.000 |
+| `contains_expected_facts` | 0.80 | 0.800 |
+| `uses_tool_when_needed` | 1.00 | 1.000 |
+| `answers_are_cited` | 1.00 | 1.000 |
+| `no_card_numbers` | 1.00 | 1.000 |
+
+`contains_expected_facts` is exactly at its threshold. The real model sometimes
+paraphrases a policy fact instead of quoting it. That is the gate doing its job: a
+prompt or model change that loses one more fact fails.
+
+The run found eight problems that offline tests could not. Each is fixed, and most are
+now covered by a test:
+
+| Found on the live run | Fix |
+|---|---|
+| Bundle resource keys must be unique across types (`support_agent` was both the model and the experiment) | renamed the experiment key |
+| An experiment cannot be created in a bundle folder that does not exist yet | experiments live in the deploying identity's home folder |
+| Free Edition lists no Claude endpoints | the default chat endpoint is Llama 3.3 70B; any chat endpoint works |
+| Foundation Model APIs reject the JSON-schema `pattern` keyword in tool parameters | removed; the tool validates IDs itself; a test keeps schemas to portable keywords |
+| Unity Catalog rejects `.` in model-version tag keys | `eval_` prefix; a test checks every key against UC's rules |
+| Free Edition supports no AI Gateway features (usage tracking, rate limits, inference tables) for custom models | per-target `ai_gateway` variable; monitoring reads the endpoint's MLflow traces |
+| A job parameter the entry point did not accept | a test parses every job's parameters with its entry point |
+| `search_traces` without spans returns no response body | the monitor reads spans; a test pins it |
+
+No screenshots are included: the run was driven from the CLI, and its output is
+summarised above without the workspace host or user.
 
 ## Cost
 
 | Where | Cost |
 |---|---|
 | Local and CI | $0 |
-| Databricks Free Edition | $0, within Free Edition quotas |
+| Databricks Free Edition | $0, within Free Edition quotas (measured on the first live run) |
 | A paid workspace | serverless job minutes for each run, Foundation Model API tokens per question, and serving only while requests arrive (scale to zero). No resource runs while idle. |
 
 To tear down, run `databricks bundle destroy -t dev`, then delete the serving endpoint
@@ -171,7 +217,6 @@ so other agents and eval tools can use them. This repository stays the source of
 
 ## Roadmap
 
-- First live run on Free Edition, recorded here with trace and endpoint screenshots.
 - MLflow production monitoring: scorers sampled on live traces, besides the inference
   table job.
 - A prompt registry entry per prompt version, with the gate comparing prompt versions

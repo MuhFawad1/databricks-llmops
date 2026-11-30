@@ -13,16 +13,20 @@ where an evaluated challenger becomes the champion and the champion is what user
 
 - The bundle declares the stable things: the schema, the registered model, the
   experiment, and four jobs (build index, evaluate and register, promote, monitor).
-- `promote` moves the `champion` alias to the gated challenger, then creates or updates
-  the endpoint to serve that version. It applies the endpoint settings:
-  - AI Gateway inference tables at `<catalog>.<schema>.support_agent_payload`
-  - usage tracking
-  - a per-user rate limit of 60 calls a minute
+- `promote` moves the `champion` alias to the gated challenger. It then creates or
+  updates the endpoint to serve that version, with:
   - scale to zero, so nothing runs while idle
-- `monitor` reads the last 24 hours of the inference table and computes signals that
-  need no labels: error rate, p95 latency, refusal rate, uncited answers, leaked card
-  numbers. It appends them to `support_agent_quality` and fails the job on a breach,
-  which notifies through the job's alerts.
+  - an MLflow trace per request, logged to a serving experiment kept apart from
+    evaluation traces
+  - the target's AI Gateway features (`ai_gateway`): inference tables at
+    `<catalog>.<schema>.support_agent_payload`, usage tracking and a per-user rate
+    limit on paid workspaces; none on Free Edition, which supports none of them for
+    custom models
+- `monitor` reads the last 24 hours of the endpoint's traces (or of the inference
+  table). It computes signals that need no labels: error rate, p95 latency, refusal
+  rate, uncited answers, leaked card numbers. It appends them to
+  `support_agent_quality` and fails the job on a breach, which notifies through the
+  job's alerts.
 
 ## Consequences
 
