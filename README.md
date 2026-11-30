@@ -165,6 +165,10 @@ toolbox, so every call is recorded and checked.
 drops citations fails every policy question. Both checks also run in `pytest`, so CI enforces
 them. To change a question, edit the golden set and re-run `build_suite.py`.
 
+The golden set, the policies, the transactions and this suite are also published as a Hugging Face
+dataset, [MuhFawad1/harbor-bank-agent-evals](https://huggingface.co/datasets/MuhFawad1/harbor-bank-agent-evals),
+so other agents and eval tools can use them. This repository stays the source of truth.
+
 ## Roadmap
 
 - First live run on Free Edition, recorded here with trace and endpoint screenshots.
