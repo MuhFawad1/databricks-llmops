@@ -1,0 +1,4 @@
+# The offline agent exactly as the evaluation gate runs it. Must pass the suite.
+name: harbor-bank-offline
+provider: python
+entrypoint: ../agent.py:HarborBankAgent

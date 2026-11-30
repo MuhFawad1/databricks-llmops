@@ -1,0 +1,4 @@
+# Deliberately broken (drops citations). Must FAIL the suite.
+name: harbor-bank-no-citations
+provider: python
+entrypoint: ../agent.py:NoCitationsAgent

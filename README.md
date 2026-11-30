@@ -149,6 +149,22 @@ src/databricks_llmops/
 data/                        fictional policies, transactions, golden set
 ```
 
+## Also tested with agent-eval-harness
+
+The golden set doubles as an [agent-eval-harness](https://github.com/MuhFawad1/agent-eval-harness)
+suite, generated from `data/eval/golden.jsonl` by `evals/agent-eval-harness/build_suite.py` so
+there is one source of truth. The harness owns the tool: transaction lookups go through its
+toolbox, so every call is recorded and checked.
+
+- Policy questions must cite the expected section and state the fact, without calling the tool.
+- Transaction questions must call `get_transaction_status` with the right ID.
+- Out-of-scope and prompt-injection questions must be refused (critical).
+- No answer may contain a card-number-like digit run.
+
+`make agent-eval` runs it: the offline agent passes 19/19, and a deliberately broken agent that
+drops citations fails every policy question. Both checks also run in `pytest`, so CI enforces
+them. To change a question, edit the golden set and re-run `build_suite.py`.
+
 ## Roadmap
 
 - First live run on Free Edition, recorded here with trace and endpoint screenshots.
@@ -158,8 +174,6 @@ data/                        fictional policies, transactions, golden set
   directly.
 - Route the chat model through
   [llm-gateway](https://github.com/MuhFawad1/llm-gateway) for cross-cloud fallback.
-- Reuse the golden set and scorers as an
-  [agent-eval-harness](https://github.com/MuhFawad1/agent-eval-harness) suite.
 
 ## License
 

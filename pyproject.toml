@@ -31,6 +31,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "agent-eval-harness",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
@@ -63,3 +64,6 @@ follow_imports = "skip"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]
+
+[tool.uv.sources]
+agent-eval-harness = { git = "https://github.com/MuhFawad1/agent-eval-harness", rev = "v0.1.0" }
