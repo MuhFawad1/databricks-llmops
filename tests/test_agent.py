@@ -103,13 +103,33 @@ def test_databricks_model_parses_tool_calls() -> None:
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
-    result = DatabricksChatModel("databricks-claude-sonnet-4", 256, client=client).complete(
+    result = DatabricksChatModel("databricks-meta-llama-3-3-70b-instruct", 256, client=client).complete(
         [{"role": "user", "content": "x"}], []
     )
     assert result.tool_calls == [ToolCall("c1", "get_transaction_status", {"transaction_id": "txn_1002"})]
-    assert seen["model"] == "databricks-claude-sonnet-4" and seen["max_tokens"] == 256 and seen["tools"] is None
+    assert (
+        seen["model"] == "databricks-meta-llama-3-3-70b-instruct"
+        and seen["max_tokens"] == 256
+        and seen["tools"] is None
+    )
 
 
 def test_the_last_message_must_be_from_the_user() -> None:
     with pytest.raises(ValueError):
         SupportAgent().predict(ResponsesAgentRequest(input=[{"role": "assistant", "content": "hi"}]))
+
+
+def test_tool_schema_uses_only_portable_json_schema_keywords() -> None:
+    from databricks_llmops.tools import TRANSACTION_TOOL
+
+    # Found on a live run: Databricks Foundation Model APIs reject "pattern" (and similar
+    # validation keywords). Keep schemas to keywords every provider accepts.
+    portable = {"type", "properties", "required", "description", "additionalProperties", "enum", "items"}
+
+    def keywords(schema: dict) -> set[str]:
+        found = set(schema)
+        for child in schema.get("properties", {}).values():
+            found |= keywords(child)
+        return found
+
+    assert keywords(TRANSACTION_TOOL["function"]["parameters"]) <= portable

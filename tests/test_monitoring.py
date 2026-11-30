@@ -38,3 +38,29 @@ def test_breaches_name_each_signal() -> None:
 def test_no_traffic_is_not_a_breach() -> None:
     assert breaches(Metrics(0, 0, 0, 0, 0, 0)) == []
     assert set(THRESHOLDS) == {"error_rate", "p95_latency_ms", "refusal_rate", "uncited_rate", "card_number_leaks"}
+
+
+def test_rows_from_serving_traces() -> None:
+    from types import SimpleNamespace
+
+    from databricks_llmops.monitoring import rows_from_traces
+
+    ok = SimpleNamespace(
+        info=SimpleNamespace(state="TraceState.OK", execution_duration=850),
+        data=SimpleNamespace(response=row()["response"]),
+    )
+    failed = SimpleNamespace(
+        info=SimpleNamespace(state="ERROR", execution_duration=30), data=SimpleNamespace(response=None)
+    )
+    m = summarize(rows_from_traces([ok, failed]))
+    assert (m.requests, m.error_rate, m.p95_latency_ms) == (2, 0.5, 850.0)
+
+
+def test_monitor_reads_traces_with_spans() -> None:
+    # Found on the first live run: without spans, trace.data.response is None and every
+    # request looked uncited.
+    import inspect
+
+    from databricks_llmops import cli
+
+    assert "include_spans=True" in inspect.getsource(cli.monitor_main)

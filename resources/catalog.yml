@@ -13,5 +13,11 @@ resources:
       comment: Harbor Bank support agent. Aliases - challenger (passed the gate), champion (served).
 
   experiments:
-    support_agent:
-      name: ${workspace.root_path}/experiments/support-agent
+    support_agent_experiment:
+      # The deploying identity's home folder always exists; bundle folders may not yet.
+      name: /Workspace/Users/${workspace.current_user.userName}/databricks-llmops-${bundle.target}
+
+    # Production traffic: the serving endpoint logs one trace per request here, apart
+    # from evaluation traces. The monitor job reads it.
+    support_agent_serving:
+      name: /Workspace/Users/${workspace.current_user.userName}/databricks-llmops-${bundle.target}-serving

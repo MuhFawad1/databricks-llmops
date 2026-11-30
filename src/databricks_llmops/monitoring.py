@@ -1,5 +1,7 @@
-"""Production signals from the endpoint's AI Gateway inference table.
+"""Production signals from the serving endpoint's traffic.
 
+Two sources give the same rows: the endpoint's MLflow traces (works everywhere,
+including Databricks Free Edition) or its AI Gateway inference table (paid workspaces).
 No labels exist in production, so the checks are the label-free ones the offline gate
 also uses: refusals, citations, leaked card numbers, errors and latency.
 """
@@ -39,6 +41,21 @@ def _p95(values: list[float]) -> float:
         return 0.0
     ordered = sorted(values)
     return ordered[min(len(ordered) - 1, math.ceil(0.95 * len(ordered)) - 1)]
+
+
+def rows_from_traces(traces: Iterable[Any]) -> list[dict[str, Any]]:
+    """Inference-table-shaped rows from MLflow traces logged by the serving endpoint."""
+    rows = []
+    for t in traces:
+        state = str(getattr(t.info, "state", "OK"))
+        rows.append(
+            {
+                "status_code": 200 if state.endswith("OK") else 500,
+                "execution_duration_ms": getattr(t.info, "execution_duration", None),
+                "response": t.data.response,
+            }
+        )
+    return rows
 
 
 def summarize(rows: Iterable[Mapping[str, Any]]) -> Metrics:
